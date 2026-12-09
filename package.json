@@ -1,0 +1,14 @@
+{
+  "name": "royal-wood-chess",
+  "version": "1.0.0",
+  "description": "木韻棋閣 · 典雅木質古典風格西洋棋網站（人機、本機雙人、線上開房即時對戰）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test tests/chess-engine.test.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "license": "MIT"
+}
