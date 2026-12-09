@@ -63,6 +63,8 @@
     pendingOffer: null, // { kind: 'draw' | 'undo', from }
     lanUrls: [],
     publicUrl: null,
+    isCloud: false,
+    customLanUrl: 'http://192.168.50.108:3000',
     inviteNetMode: 'external', // 'external' | 'lan'
     qrCollapsed: false,
     clientId: null,
@@ -118,6 +120,9 @@
     netPills: document.querySelectorAll('.net-pill'),
     inviteUrlPreview: document.getElementById('invite-url-preview'),
     btnToggleQr: document.getElementById('btn-toggle-qr'),
+    customLanRow: document.getElementById('custom-lan-row'),
+    inputCustomLan: document.getElementById('input-custom-lan'),
+    btnSaveCustomLan: document.getElementById('btn-save-custom-lan'),
     roomQrWrap: document.getElementById('room-qr-wrap'),
     roomQrBox: document.getElementById('room-qr-box'),
     inviteQrDesc: document.getElementById('invite-qr-desc'),
@@ -523,6 +528,7 @@
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (data) {
+            state.isCloud = Boolean(data.isCloud);
             if (Array.isArray(data.lanUrls)) state.lanUrls = data.lanUrls;
             if (data.publicUrl) state.publicUrl = data.publicUrl;
             if (!state.publicUrl && state.lanUrls.length > 0) {
@@ -548,49 +554,71 @@
     return false;
   }
 
+  function normalizeLanUrl(raw) {
+    let val = String(raw || '').trim().replace(/\/+$/, '');
+    if (!val) return '';
+    if (!/^https?:\/\//i.test(val)) {
+      val = 'http://' + val;
+    }
+    return val;
+  }
+
   function buildDualUrls() {
     const code = state.online && state.online.roomCode;
     const suffix = code ? `/?room=${code}` : '';
     const extBase = state.publicUrl || (!isPrivateOrLocalHost(window.location.hostname) ? window.location.origin.replace(/\/+$/, '') : '');
-    const lanBase = state.lanUrls.length > 0 ? state.lanUrls[0] : (window.location.protocol === 'http:' && !isLocalhostOrigin() ? window.location.origin.replace(/\/+$/, '') : '');
+    const detectedLanBase =
+      state.lanUrls.length > 0
+        ? state.lanUrls[0]
+        : (window.location.protocol === 'http:' && !isLocalhostOrigin() && isPrivateOrLocalHost(window.location.hostname)
+            ? window.location.origin.replace(/\/+$/, '')
+            : '');
+    const usingCustomLan = !detectedLanBase;
+    const lanBase = detectedLanBase || normalizeLanUrl(state.customLanUrl);
+    // When on cloud pointing to a separate local LAN host, open the local homepage cleanly
+    const lanSuffix = usingCustomLan ? '' : suffix;
+
     return {
       code,
+      usingCustomLan,
       extUrl: extBase ? `${extBase}${suffix}` : '',
-      lanUrl: lanBase ? `${lanBase}${suffix}` : ''
+      lanUrl: lanBase ? `${lanBase}${lanSuffix}` : ''
     };
   }
 
   function getActiveInviteInfo() {
-    const { code, extUrl, lanUrl } = buildDualUrls();
+    const { code, usingCustomLan, extUrl, lanUrl } = buildDualUrls();
     const isExt = state.inviteNetMode === 'external';
     const url = isExt ? extUrl : lanUrl;
     const desc = isExt
       ? (extUrl
-          ? '已套用外網穿透網址，手機使用 4G/5G 或任何網路掃碼皆可直接連線。'
+          ? '已套用外網永久網址，手機使用 4G/5G 或任何網路掃碼皆可直接連線。'
           : '尚未啟用外網穿透通道（可執行 start-public.bat），或切換至「內網區網連結」。')
-      : (lanUrl
-          ? '已套用內網區網網址，請確認手機連上相同 Wi-Fi 後掃碼即可連線。'
-          : '尚未偵測到內網區網 IP，請透過伺服器啟動後重試。');
-    return { code, isExt, url, desc };
+      : (usingCustomLan
+          ? '已套用自訂本機內網網址（需於電腦啟動 start-lan.bat；同 Wi-Fi 掃碼開啟本機內網版，也可於上方修改 IP）。'
+          : (lanUrl
+              ? '已套用內網區網網址，請確認手機連上相同 Wi-Fi 後掃碼即可直接入座。'
+              : '尚未偵測到內網區網 IP，請透過伺服器啟動後重試。'));
+    return { code, isExt, usingCustomLan, url, desc };
   }
 
   function updateLanInviteDisplay() {
-    const { code, extUrl, lanUrl } = buildDualUrls();
-    const hasLan = Boolean(lanUrl);
-    if (!hasLan && state.inviteNetMode === 'lan') {
-      state.inviteNetMode = 'external';
-    }
+    const { isExt, usingCustomLan, url, desc } = getActiveInviteInfo();
 
-    const { isExt, url, desc } = getActiveInviteInfo();
-
-    // Sync active pill state across both inline card & zoom modal
+    // Always show both External and LAN pills
     dom.netPills.forEach((pill) => {
-      const isLanPill = pill.dataset.net === 'lan';
-      pill.classList.toggle('hidden', isLanPill && !hasLan);
+      pill.classList.remove('hidden');
       const active = pill.dataset.net === state.inviteNetMode;
       pill.classList.toggle('active', active);
       pill.setAttribute('aria-selected', String(active));
     });
+
+    // Show inline custom LAN URL editor when on Cloud + LAN tab
+    const showCustomEditor = !isExt && usingCustomLan;
+    dom.customLanRow.classList.toggle('hidden', !showCustomEditor);
+    if (showCustomEditor && document.activeElement !== dom.inputCustomLan) {
+      dom.inputCustomLan.value = state.customLanUrl;
+    }
 
     // URL preview
     dom.inviteUrlPreview.textContent = url || (isExt ? '尚未啟用外網通道' : '尚未偵測到內網網址');
@@ -1513,6 +1541,28 @@
     updateLanInviteDisplay();
   });
 
+  function applyCustomLanUrl() {
+    const normalized = normalizeLanUrl(dom.inputCustomLan.value);
+    if (!normalized) {
+      showToast('請輸入有效的內網網址（例如 http://192.168.50.108:3000）');
+      return;
+    }
+    state.customLanUrl = normalized;
+    try {
+      localStorage.setItem('royal-wood-custom-lan-url', normalized);
+    } catch {}
+    updateLanInviteDisplay();
+    showToast(`已更新本機內網網址：${normalized}`);
+  }
+
+  dom.btnSaveCustomLan.addEventListener('click', applyCustomLanUrl);
+  dom.inputCustomLan.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      applyCustomLanUrl();
+    }
+  });
+
   dom.btnZoomQr.addEventListener('click', openQrHub);
   dom.roomQrBox.addEventListener('click', openQrHub);
   dom.roomQrBox.addEventListener('keydown', (e) => {
@@ -1754,6 +1804,10 @@
       }
       if (savedMuted === '1') {
         state.sound.setEnabled(false);
+      }
+      const savedCustomLan = localStorage.getItem('royal-wood-custom-lan-url');
+      if (savedCustomLan) {
+        state.customLanUrl = normalizeLanUrl(savedCustomLan) || state.customLanUrl;
       }
     } catch {}
 

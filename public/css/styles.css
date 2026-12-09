@@ -745,6 +745,32 @@ html, body {
   user-select: all;
 }
 
+.custom-lan-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+}
+
+.custom-lan-input {
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--brass-dim);
+  background: rgba(12, 8, 5, 0.88);
+  color: var(--ivory);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  outline: none;
+}
+
+.custom-lan-input:focus {
+  border-color: var(--brass-bright);
+}
+
 .invite-qr-card {
   display: flex;
   align-items: center;
@@ -2075,7 +2101,8 @@ body.hide-coords .coord-rank {
     height: 80px;
   }
   .text-input,
-  .chat-input {
+  .chat-input,
+  .custom-lan-input {
     font-size: 16px;
   }
   .modal-backdrop {
